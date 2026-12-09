@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -63,6 +64,8 @@ import {
 } from "./engine";
 import { loadStore, persistStore, type Sound, type Store } from "./storage";
 import { TimerAudio } from "./audio";
+import { applySharedSetup, readShareLink, type SharedSetup } from "./share";
+import { ShareConfirmation, SharePanel } from "./Sharing";
 
 const icons = {
   zap: Zap,
@@ -202,6 +205,8 @@ const initialStore = () => {
 export default function App() {
   const [store, setStore] = useState(initialStore);
   const storeRef = useRef(store);
+  const [shareHash, setShareHash] = useState(() => window.location.hash);
+  const sharedSetup = useMemo(() => readShareLink(shareHash), [shareHash]);
   const [page, setPage] = useState<"home" | "timer" | "settings">(() =>
     store.session ? "timer" : "home",
   );
@@ -234,7 +239,10 @@ export default function App() {
     return true;
   }
   useEffect(() => {
-    persistStore(storeRef.current);
+    if (!sharedSetup) persistStore(storeRef.current);
+    const hashChanged = () => setShareHash(window.location.hash);
+    window.addEventListener("hashchange", hashChanged);
+    return () => window.removeEventListener("hashchange", hashChanged);
   }, []);
   useEffect(() => {
     audio.onError = () => setNotice("Audio unavailable");
@@ -322,7 +330,7 @@ export default function App() {
     return () => clearTimeout(id);
   }, [notice]);
   useEffect(() => {
-    if (!confirmation) return;
+    if (!confirmation || sharedSetup) return;
     const previous = document.activeElement as HTMLElement | null;
     const keydown = (event: KeyboardEvent) => {
       if (event.key === "Escape") setConfirmation(null);
@@ -344,12 +352,28 @@ export default function App() {
       document.removeEventListener("keydown", keydown);
       previous?.focus();
     };
-  }, [confirmation]);
+  }, [confirmation, sharedSetup]);
   function navigate(nextPage: typeof page) {
     audio.stopPreview();
     setEditor(null);
     setPage(nextPage);
     window.scrollTo(0, 0);
+  }
+  function dismissShare() {
+    const url = new URL(window.location.href);
+    url.hash = "";
+    window.history.replaceState(window.history.state, "", url);
+    setShareHash("");
+    setConfirmation(null);
+    navigate("home");
+  }
+  function importTimers(shared: SharedSetup, overwriteSettings: boolean) {
+    // Other tabs may have saved settings or sounds while this prompt was open.
+    const imported = applySharedSetup(loadStore(), shared, overwriteSettings);
+    if (update(imported)) {
+      dismissShare();
+      setNotice("Timers imported");
+    }
   }
   function openEditor(timer: Timer) {
     audio.stopPreview();
@@ -531,16 +555,18 @@ export default function App() {
     });
   }
   const total = session ? totalDuration(session.timer) : 0;
+  const showPlayer = !sharedSetup && page === "timer" && !editor;
   return (
-    <div className={`app ${page === "timer" && !editor ? "player-app" : ""}`}>
-      {!(page === "timer" && !editor) && (
+    <div className={`app ${showPlayer ? "player-app" : ""}`}>
+      {!showPlayer && (
         <header className="brand-header">
           <a
             className="brand"
             href="#"
             onClick={(e) => {
               e.preventDefault();
-              navigate("home");
+              if (sharedSetup) dismissShare();
+              else navigate("home");
             }}
           >
             <span className="brand-mark">
@@ -550,7 +576,15 @@ export default function App() {
           </a>
         </header>
       )}
-      {editor ? (
+      {sharedSetup ? (
+        <ShareConfirmation
+          key={shareHash}
+          shared={sharedSetup}
+          sounds={store.sounds}
+          onCancel={dismissShare}
+          onConfirm={importTimers}
+        />
+      ) : editor ? (
         <main className="editor page">
           <div className="page-heading">
             <div className="heading-with-back">
@@ -803,6 +837,14 @@ export default function App() {
                               }
                             >
                               <option value="">None</option>
+                              {item.sound !== null &&
+                                !store.sounds.some(
+                                  (sound) => sound.id === item.sound,
+                                ) && (
+                                  <option value={item.sound} disabled>
+                                    Unavailable custom sound
+                                  </option>
+                                )}
                               {store.sounds.map((sound) => (
                                 <option key={sound.id} value={sound.id}>
                                   {sound.name}
@@ -1254,6 +1296,7 @@ export default function App() {
               </h1>
             </div>
           </div>
+          <SharePanel onNotice={setNotice} />
           <section className="surface settings-panel">
             <h2>Playback</h2>
             <div className="setting-row">
@@ -1413,40 +1456,44 @@ export default function App() {
           </button>
         </main>
       )}
-      <nav className="bottom-nav" aria-label="Main navigation">
-        <button
-          className={page === "home" && !editor ? "active" : ""}
-          aria-label="Home"
-          title="Home"
-          onClick={() => navigate("home")}
-        >
-          <Home size={23} />
-          <span className="nav-label">Home</span>
-        </button>
-        {session && (
+      {!sharedSetup && (
+        <nav className="bottom-nav" aria-label="Main navigation">
           <button
-            className={page === "timer" && !editor ? "active" : ""}
-            aria-label={session.timer.name}
-            title={session.timer.name}
-            onClick={() => navigate("timer")}
+            className={page === "home" && !editor ? "active" : ""}
+            aria-label="Home"
+            title="Home"
+            onClick={() => navigate("home")}
           >
-            <span className="nav-timer-icon">
-              <TimerIcon size={23} />
-              {running && <i />}
-            </span>
-            <span className="nav-label nav-timer-name">{session.timer.name}</span>
+            <Home size={23} />
+            <span className="nav-label">Home</span>
           </button>
-        )}
-        <button
-          className={page === "settings" && !editor ? "active" : ""}
-          aria-label="Settings"
-          title="Settings"
-          onClick={() => navigate("settings")}
-        >
-          <Settings2 size={23} />
-          <span className="nav-label">Settings</span>
-        </button>
-      </nav>
+          {session && (
+            <button
+              className={page === "timer" && !editor ? "active" : ""}
+              aria-label={session.timer.name}
+              title={session.timer.name}
+              onClick={() => navigate("timer")}
+            >
+              <span className="nav-timer-icon">
+                <TimerIcon size={23} />
+                {running && <i />}
+              </span>
+              <span className="nav-label nav-timer-name">
+                {session.timer.name}
+              </span>
+            </button>
+          )}
+          <button
+            className={page === "settings" && !editor ? "active" : ""}
+            aria-label="Settings"
+            title="Settings"
+            onClick={() => navigate("settings")}
+          >
+            <Settings2 size={23} />
+            <span className="nav-label">Settings</span>
+          </button>
+        </nav>
+      )}
       {notice && (
         <div className="toast" role="status">
           {notice}
@@ -1455,7 +1502,7 @@ export default function App() {
           </IconButton>
         </div>
       )}
-      {confirmation && (
+      {confirmation && !sharedSetup && (
         <div className="modal-backdrop" onClick={() => setConfirmation(null)}>
           <section
             className="modal surface"
