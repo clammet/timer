@@ -1,7 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { preset } from "./engine.ts";
-import { applySharedSetup, createShareLink, readShareLink } from "./share.ts";
+import {
+  applySharedSetup,
+  createShareLink,
+  readShareLink,
+  readShareUrl,
+} from "./share.ts";
 import { emptyStore } from "./storage.ts";
 
 const appUrl = "https://example.com/timer/";
@@ -80,4 +85,24 @@ test("malformed links are rejected instead of becoming partial or empty imports"
   assert.equal(readShareLink("#share=%"), "invalid");
   assert.equal(readShareLink("#share="), "invalid");
   assert.equal(readShareLink("#other"), null);
+});
+
+test("pasted and scanned text imports the setup from a complete Copy link", () => {
+  const shared = {
+    timers: [preset("Rounds")],
+    settings: { volume: 0.3, muted: true, keepAwake: false },
+  };
+  const link = createShareLink(appUrl, shared);
+  assert.deepEqual(readShareUrl(` \n${link}\r\n`), shared);
+  assert.deepEqual(readShareUrl(link.replace("https:", "http:")), shared);
+  for (const text of [
+    "",
+    appUrl,
+    "not a URL",
+    appUrl + "#share=invalid",
+    new URL(link).hash,
+    link.replace("https:", "javascript:"),
+  ]) {
+    assert.equal(readShareUrl(text), null);
+  }
 });

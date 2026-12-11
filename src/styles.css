@@ -830,6 +830,24 @@ legend {
 .share-link {
   margin-top: 16px;
 }
+.import-controls:not([hidden]) {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  margin-top: 16px;
+}
+.import-controls .text-field {
+  width: 100%;
+}
+.camera-preview {
+  justify-self: center;
+  width: min(100%, 480px);
+  aspect-ratio: 4 / 3;
+  max-height: 45dvh;
+  border-radius: 12px;
+  background: var(--paper);
+  object-fit: contain;
+}
 .share-confirmation {
   display: grid;
   gap: 18px;

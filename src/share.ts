@@ -89,6 +89,18 @@ export function readShareLink(hash: string): SharedSetup | "invalid" | null {
   }
 }
 
+export function readShareUrl(text: string): SharedSetup | null {
+  let url: URL;
+  try {
+    url = new URL(text.trim());
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  const setup = readShareLink(url.hash);
+  return setup === "invalid" ? null : setup;
+}
+
 export function applySharedSetup(
   store: Store,
   shared: SharedSetup,

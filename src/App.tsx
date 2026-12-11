@@ -66,6 +66,7 @@ import { loadStore, persistStore, type Sound, type Store } from "./storage";
 import { TimerAudio } from "./audio";
 import { applySharedSetup, readShareLink, type SharedSetup } from "./share";
 import { ShareConfirmation, SharePanel } from "./Sharing";
+import { ImportPanel } from "./Importing";
 
 const icons = {
   zap: Zap,
@@ -206,7 +207,9 @@ export default function App() {
   const [store, setStore] = useState(initialStore);
   const storeRef = useRef(store);
   const [shareHash, setShareHash] = useState(() => window.location.hash);
-  const sharedSetup = useMemo(() => readShareLink(shareHash), [shareHash]);
+  const [pendingImport, setPendingImport] = useState<SharedSetup | null>(null);
+  const linkedSetup = useMemo(() => readShareLink(shareHash), [shareHash]);
+  const sharedSetup = linkedSetup ?? pendingImport;
   const [page, setPage] = useState<"home" | "timer" | "settings">(() =>
     store.session ? "timer" : "home",
   );
@@ -359,13 +362,16 @@ export default function App() {
     setPage(nextPage);
     window.scrollTo(0, 0);
   }
-  function dismissShare() {
-    const url = new URL(window.location.href);
-    url.hash = "";
-    window.history.replaceState(window.history.state, "", url);
-    setShareHash("");
+  function dismissShare(nextPage: typeof page = "home") {
+    if (linkedSetup) {
+      const url = new URL(window.location.href);
+      url.hash = "";
+      window.history.replaceState(window.history.state, "", url);
+      setShareHash("");
+    }
+    setPendingImport(null);
     setConfirmation(null);
-    navigate("home");
+    navigate(nextPage);
   }
   function importTimers(shared: SharedSetup, overwriteSettings: boolean) {
     // Other tabs may have saved settings or sounds while this prompt was open.
@@ -581,7 +587,7 @@ export default function App() {
           key={shareHash}
           shared={sharedSetup}
           sounds={store.sounds}
-          onCancel={dismissShare}
+          onCancel={() => dismissShare(linkedSetup ? "home" : "settings")}
           onConfirm={importTimers}
         />
       ) : editor ? (
@@ -1297,6 +1303,7 @@ export default function App() {
             </div>
           </div>
           <SharePanel onNotice={setNotice} />
+          <ImportPanel onImport={setPendingImport} onNotice={setNotice} />
           <section className="surface settings-panel">
             <h2>Playback</h2>
             <div className="setting-row">
